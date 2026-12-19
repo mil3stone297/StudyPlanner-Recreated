@@ -2,6 +2,9 @@
 
 > **Inspired by Motion (YC W20) & Sunsama (Product Hunt)**  
 > Full-stack Next.js & AI-powered time-blocking, syllabus readiness tracker, and deep-work study optimizer for Computer Science and Engineering university students.
+>
+> - **Live Deployment:** https://studyplanner-recreated.vercel.app
+> - **GitHub Repository:** https://github.com/mil3stone297/StudyPlanner-Recreated
 
 ---
 

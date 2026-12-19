@@ -248,7 +248,7 @@ export default function DashboardPage() {
                 <Badge variant="primary" size="sm">
                   {user?.semester || "CS Undergrad"}
                 </Badge>
-                <span className="text-xs text-slate-400">â¢</span>
+                <span className="text-xs text-slate-400">•</span>
                 <span className="text-xs text-textSecondary font-medium">
                   {user?.major || "Computer Science & Engineering"}
                 </span>
@@ -425,7 +425,7 @@ export default function DashboardPage() {
                   </p>
                 ) : quoteError || !quoteData ? (
                   <p className="text-xs text-slate-600">
-                    Stay consistent â small 25-minute deep-work sprints compound before exams.
+                    Stay consistent — small 25-minute deep-work sprints compound before exams.
                   </p>
                 ) : (
                   <>
@@ -433,8 +433,8 @@ export default function DashboardPage() {
                       &ldquo;{quoteData.quote}&rdquo;
                     </p>
                     <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px] text-textSecondary">
-                      <span className="font-semibold">â {quoteData.author}</span>
-                      <span>â¢</span>
+                      <span className="font-semibold">— {quoteData.author}</span>
+                      <span>•</span>
                       <span className="text-slate-400">{quoteData.source}</span>
                     </div>
                   </>
@@ -632,7 +632,7 @@ export default function DashboardPage() {
                     size="sm"
                   >
                     {lastAiStrategy.mode === "live-ai"
-                      ? `${lastAiStrategy.provider} â¢ ${lastAiStrategy.model}`
+                      ? `${lastAiStrategy.provider} • ${lastAiStrategy.model}`
                       : "Smart Heuristic Mode"}
                   </Badge>
                 </div>

@@ -155,7 +155,7 @@ export default function LoginPage() {
               name="password"
               type="password"
               icon={Lock}
-              placeholder="â¢â¢â¢â¢â¢â¢â¢â¢â¢â¢â¢â¢"
+              placeholder="••••••••••••"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               error={fieldErrors.password}
@@ -213,7 +213,7 @@ export default function LoginPage() {
       </Card>
 
       <p className="mt-8 text-center text-xs text-slate-500">
-        StudyFlow â¢ AI University Workload Optimizer & Scheduler
+        StudyFlow • AI University Workload Optimizer & Scheduler
       </p>
     </div>
   );
