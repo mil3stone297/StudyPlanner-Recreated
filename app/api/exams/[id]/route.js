@@ -1,28 +1,22 @@
 import { NextResponse } from "next/server";
-import { calculateDaysLeft } from "../../../../data/dummyData";
-import { readDb, writeDb } from "../../../../lib/store";
+import { requireUserId } from "../../../../lib/auth";
+import { deleteExam, getExamById, updateExam } from "../../../../lib/store";
 
 export const dynamic = "force-dynamic";
 
-export async function PATCH(request, { params }) {
-  try {
-    const { id } = params;
-    const body = await request.json();
-    const db = readDb();
-    const idx = db.exams.findIndex((e) => e.id === id);
+export async function PATCH(request, context) {
+  const { userId, response } = await requireUserId();
+  if (response) return response;
 
-    if (idx === -1) {
+  try {
+    const { id } = await context.params;
+    const current = await getExamById(userId, id);
+    if (!current) {
       return NextResponse.json({ error: "Exam not found." }, { status: 404 });
     }
 
-    const current = db.exams[idx];
-    const nextDate =
-      typeof body.date === "string" && body.date.trim()
-        ? body.date.trim()
-        : current.date;
-
-    const updated = {
-      ...current,
+    const body = await request.json();
+    const updated = await updateExam(userId, id, {
       subject:
         typeof body.subject === "string" && body.subject.trim()
           ? body.subject.trim()
@@ -31,15 +25,13 @@ export async function PATCH(request, { params }) {
         typeof body.examName === "string" && body.examName.trim()
           ? body.examName.trim()
           : current.examName,
-      date: nextDate,
-      daysLeft: calculateDaysLeft(nextDate),
+      date:
+        typeof body.date === "string" && body.date.trim()
+          ? body.date.trim()
+          : current.date,
       readiness: body.readiness || current.readiness,
       readinessOverride: body.readiness || current.readinessOverride || null,
-    };
-
-    db.exams[idx] = updated;
-    db.exams.sort((a, b) => new Date(a.date) - new Date(b.date));
-    writeDb(db);
+    });
 
     return NextResponse.json({ exam: updated });
   } catch (error) {
@@ -50,17 +42,16 @@ export async function PATCH(request, { params }) {
   }
 }
 
-export async function DELETE(_request, { params }) {
+export async function DELETE(_request, context) {
+  const { userId, response } = await requireUserId();
+  if (response) return response;
+
   try {
-    const { id } = params;
-    const db = readDb();
-    if (!db.exams.some((e) => e.id === id)) {
+    const { id } = await context.params;
+    const deleted = await deleteExam(userId, id);
+    if (!deleted) {
       return NextResponse.json({ error: "Exam not found." }, { status: 404 });
     }
-
-    db.exams = db.exams.filter((e) => e.id !== id);
-    writeDb(db);
-
     return NextResponse.json({ deletedId: id, success: true });
   } catch (error) {
     return NextResponse.json(

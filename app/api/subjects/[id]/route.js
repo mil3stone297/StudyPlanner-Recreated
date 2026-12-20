@@ -1,20 +1,25 @@
 import { NextResponse } from "next/server";
-import { readDb, writeDb } from "../../../../lib/store";
+import { requireUserId } from "../../../../lib/auth";
+import {
+  deleteSubject,
+  getSubjectById,
+  updateSubject,
+} from "../../../../lib/store";
 
 export const dynamic = "force-dynamic";
 
-export async function PATCH(request, { params }) {
-  try {
-    const { id } = params;
-    const body = await request.json();
-    const db = readDb();
-    const idx = db.subjects.findIndex((s) => s.id === id);
+export async function PATCH(request, context) {
+  const { userId, response } = await requireUserId();
+  if (response) return response;
 
-    if (idx === -1) {
+  try {
+    const { id } = await context.params;
+    const current = await getSubjectById(userId, id);
+    if (!current) {
       return NextResponse.json({ error: "Subject not found." }, { status: 404 });
     }
 
-    const current = db.subjects[idx];
+    const body = await request.json();
     const targetHours =
       body.targetHours !== undefined ? Number(body.targetHours) : current.targetHours;
     const completedHours =
@@ -28,7 +33,6 @@ export async function PATCH(request, { params }) {
         { status: 400 }
       );
     }
-
     if (!Number.isFinite(completedHours) || completedHours < 0) {
       return NextResponse.json(
         { error: "Completed hours cannot be negative." },
@@ -41,8 +45,7 @@ export async function PATCH(request, { params }) {
         ? Math.min(100, Math.max(0, Math.round(Number(body.syllabusProgress))))
         : Math.min(100, Math.round((completedHours / targetHours) * 100));
 
-    const updated = {
-      ...current,
+    const updated = await updateSubject(userId, id, {
       name:
         typeof body.name === "string" && body.name.trim()
           ? body.name.trim()
@@ -58,10 +61,7 @@ export async function PATCH(request, { params }) {
       targetHours,
       completedHours: parseFloat(completedHours.toFixed(2)),
       syllabusProgress,
-    };
-
-    db.subjects[idx] = updated;
-    writeDb(db);
+    });
 
     return NextResponse.json({ subject: updated });
   } catch (error) {
@@ -72,17 +72,16 @@ export async function PATCH(request, { params }) {
   }
 }
 
-export async function DELETE(_request, { params }) {
+export async function DELETE(_request, context) {
+  const { userId, response } = await requireUserId();
+  if (response) return response;
+
   try {
-    const { id } = params;
-    const db = readDb();
-    if (!db.subjects.some((s) => s.id === id)) {
+    const { id } = await context.params;
+    const deleted = await deleteSubject(userId, id);
+    if (!deleted) {
       return NextResponse.json({ error: "Subject not found." }, { status: 404 });
     }
-
-    db.subjects = db.subjects.filter((s) => s.id !== id);
-    writeDb(db);
-
     return NextResponse.json({ deletedId: id, success: true });
   } catch (error) {
     return NextResponse.json(

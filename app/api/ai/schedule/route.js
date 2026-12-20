@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
+import { requireUserId } from "../../../../lib/auth";
 import { generateStructuredAI } from "../../../../lib/aiClient";
-import { readDb, writeDb } from "../../../../lib/store";
+import { getUserWorkspace, saveTaskSchedule } from "../../../../lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -149,6 +150,9 @@ function buildHeuristicSchedule(pendingTasks, exams, subjects, prefs) {
 }
 
 export async function POST(request) {
+  const { userId, response } = await requireUserId();
+  if (response) return response;
+
   try {
     const body = await request.json().catch(() => ({}));
     const prefs = {
@@ -159,7 +163,7 @@ export async function POST(request) {
       forceHeuristic: Boolean(body.forceHeuristic),
     };
 
-    const db = readDb();
+    const db = await getUserWorkspace(userId);
     const pendingTasks = db.tasks.filter((t) => t.status === "Pending");
 
     if (pendingTasks.length === 0) {
@@ -255,16 +259,22 @@ Rules:
       generatedAt: timestamp,
     };
 
-    db.tasks = [...updatedPending, ...completedTasks];
-    db.isAutoScheduled = true;
-    db.lastScheduledTime = timestamp;
-    db.lastAiStrategy = strategyPayload;
-    writeDb(db);
+    const scheduleUpdates = updatedPending.map((t) => ({
+      id: t.id,
+      scheduledSlot: t.scheduledSlot,
+      aiReason: t.aiReason,
+    }));
+
+    const nextTasks = await saveTaskSchedule(userId, scheduleUpdates, {
+      isAutoScheduled: true,
+      lastScheduledTime: timestamp,
+      lastAiStrategy: strategyPayload,
+    });
 
     return NextResponse.json({
-      tasks: db.tasks,
-      isAutoScheduled: db.isAutoScheduled,
-      lastScheduledTime: db.lastScheduledTime,
+      tasks: nextTasks,
+      isAutoScheduled: true,
+      lastScheduledTime: timestamp,
       lastAiStrategy: strategyPayload,
       meta,
     });

@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
+import { requireUserId } from "../../../../lib/auth";
 import { generateStructuredAI } from "../../../../lib/aiClient";
-import { readDb } from "../../../../lib/store";
+import {
+  clearChatMessages,
+  getChatMessages,
+  getUserWorkspace,
+  markChatActionDone,
+  saveChatMessage,
+} from "../../../../lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -319,7 +326,61 @@ function buildHeuristicChatReply(message, db) {
   };
 }
 
+export async function GET() {
+  const { userId, response } = await requireUserId();
+  if (response) return response;
+
+  try {
+    const messages = await getChatMessages(userId);
+    return NextResponse.json({ messages });
+  } catch (error) {
+    return NextResponse.json(
+      { error: "Failed to load chat history.", details: error.message },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(request) {
+  const { userId, response } = await requireUserId();
+  if (response) return response;
+
+  try {
+    const body = await request.json();
+    const messageId = typeof body.messageId === "string" ? body.messageId : "";
+    const label = typeof body.label === "string" ? body.label : "Done";
+    if (!messageId) {
+      return NextResponse.json({ error: "messageId required." }, { status: 400 });
+    }
+    const updated = await markChatActionDone(userId, messageId, label);
+    return NextResponse.json({ message: updated });
+  } catch (error) {
+    return NextResponse.json(
+      { error: "Failed to update chat message.", details: error.message },
+      { status: 400 }
+    );
+  }
+}
+
+export async function DELETE() {
+  const { userId, response } = await requireUserId();
+  if (response) return response;
+
+  try {
+    await clearChatMessages(userId);
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    return NextResponse.json(
+      { error: "Failed to clear chat history.", details: error.message },
+      { status: 500 }
+    );
+  }
+}
+
 export async function POST(request) {
+  const { userId, response } = await requireUserId();
+  if (response) return response;
+
   try {
     const body = await request.json();
     const message = typeof body.message === "string" ? body.message.trim() : "";
@@ -333,7 +394,7 @@ export async function POST(request) {
       );
     }
 
-    const db = readDb();
+    const db = await getUserWorkspace(userId);
 
     const systemPrompt = `You are StudyFlow AI, an intelligent academic tutor and study-planning chatbot for a Computer Science undergraduate student.
 You have access to the student's live workspace: enrolled subjects, syllabus coverage %, pending/completed tasks, upcoming exams with daysLeft, and today's studied minutes.
@@ -430,14 +491,31 @@ Guidelines:
       }
     }
 
+    const replyText =
+      typeof result?.reply === "string" && result.reply.trim()
+        ? result.reply.trim()
+        : "I'm ready to help with your study schedule and CS topics!";
+    const quickReplies = Array.isArray(result?.quickReplies)
+      ? result.quickReplies.slice(0, 3)
+      : [];
+
+    const userMessage = await saveChatMessage(userId, {
+      role: "user",
+      content: message,
+    });
+    const assistantMessage = await saveChatMessage(userId, {
+      role: "assistant",
+      content: replyText,
+      quickReplies,
+      action: normalizedAction,
+      meta,
+    });
+
     return NextResponse.json({
-      reply:
-        typeof result?.reply === "string" && result.reply.trim()
-          ? result.reply.trim()
-          : "I'm ready to help with your study schedule and CS topics!",
-      quickReplies: Array.isArray(result?.quickReplies)
-        ? result.quickReplies.slice(0, 3)
-        : [],
+      userMessage,
+      assistantMessage,
+      reply: replyText,
+      quickReplies,
       action: normalizedAction,
       meta,
     });

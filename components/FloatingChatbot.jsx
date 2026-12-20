@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import StudyChatbot from "./StudyChatbot";
 import { Bot, Maximize2, MessageSquare, X } from "lucide-react";
 
-const HIDDEN_ROUTES = new Set(["/", "/login", "/chat"]);
+const HIDDEN_ROUTES = new Set(["/", "/login", "/sign-up", "/chat"]);
 
 export default function FloatingChatbot() {
   const pathname = usePathname();

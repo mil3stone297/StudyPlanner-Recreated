@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
+import { requireUserId } from "../../../../lib/auth";
 import { generateStructuredAI } from "../../../../lib/aiClient";
-import { readDb } from "../../../../lib/store";
+import { getUserWorkspace } from "../../../../lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -117,13 +118,16 @@ function buildHeuristicInsights(db, focusSubject) {
 }
 
 export async function POST(request) {
+  const { userId, response } = await requireUserId();
+  if (response) return response;
+
   try {
     const body = await request.json().catch(() => ({}));
     const focusSubject =
       typeof body.focusSubject === "string" ? body.focusSubject.trim() : "";
     const forceHeuristic = Boolean(body.forceHeuristic);
 
-    const db = readDb();
+    const db = await getUserWorkspace(userId);
 
     const systemPrompt = `You are StudyFlow's AI Academic Readiness Coach for CS undergraduates.
 Analyze the student's live subjects, syllabus progress, upcoming exams, pending tasks, and recent Pomodoro study sessions.

@@ -95,6 +95,11 @@ export default function LandingPage() {
                 Sign In
               </Button>
             </Link>
+            <Link href="/sign-up">
+              <Button variant="outline" size="sm">
+                Sign Up
+              </Button>
+            </Link>
             <Link href="/dashboard">
               <Button variant="primary" size="sm" iconRight={ArrowRight}>
                 Open App
@@ -150,7 +155,7 @@ export default function LandingPage() {
           <div className="flex flex-wrap items-center justify-center gap-6 text-xs font-medium text-textSecondary pt-4 border-t border-slate-200/60 max-w-2xl mx-auto">
             <span className="flex items-center gap-1.5">
               <Flame className="w-4 h-4 text-accent fill-accent" />
-              <span>5-Day Study Streaks</span>
+              <span>Live Study Streaks</span>
             </span>
             <span className="flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-emerald-600" />
@@ -232,9 +237,9 @@ export default function LandingPage() {
                       Launch Dashboard
                     </Button>
                   </Link>
-                  <Link href="/login">
+                  <Link href="/sign-up">
                     <Button variant="outline" size="md">
-                      Student Login
+                      Create Free Account
                     </Button>
                   </Link>
                 </div>
@@ -268,7 +273,7 @@ export default function LandingPage() {
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-primary" />
             <span className="font-semibold text-textPrimary">StudyFlow</span>
-            <span>— Milestone-2 Full-Stack & AI App</span>
+            <span>— Multi-User AI Study Planner</span>
           </div>
           <div className="flex items-center gap-6 flex-wrap justify-center">
             <span>Built with Next.js, Tailwind CSS & AI</span>

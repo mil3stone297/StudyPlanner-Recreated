@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
+import { requireUserId } from "../../../../lib/auth";
 import { generateStructuredAI } from "../../../../lib/aiClient";
-import { readDb } from "../../../../lib/store";
+import { getUserWorkspace } from "../../../../lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -104,6 +105,9 @@ function buildHeuristicTaskAssist(rawInput, subjects, exams) {
 }
 
 export async function POST(request) {
+  const { userId, response } = await requireUserId();
+  if (response) return response;
+
   try {
     const body = await request.json();
     const title = typeof body.title === "string" ? body.title.trim() : "";
@@ -117,7 +121,7 @@ export async function POST(request) {
       );
     }
 
-    const db = readDb();
+    const db = await getUserWorkspace(userId);
 
     const systemPrompt = `You are StudyFlow's AI Coursework Breakdown Assistant for CS undergraduates.
 Given a brief task description or assignment prompt, infer the best matching subject from the student's enrolled subjects, estimate realistic study minutes (15-180), assign priority (High, Medium, Low) considering upcoming exams, and generate 3 to 5 concrete, actionable study micro-steps.

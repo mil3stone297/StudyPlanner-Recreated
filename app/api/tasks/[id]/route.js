@@ -1,23 +1,24 @@
 import { NextResponse } from "next/server";
-import { readDb, writeDb } from "../../../../lib/store";
+import { requireUserId } from "../../../../lib/auth";
+import { deleteTask, getTaskById, updateTask } from "../../../../lib/store";
 
 export const dynamic = "force-dynamic";
 
 const VALID_PRIORITIES = new Set(["High", "Medium", "Low"]);
 const VALID_STATUSES = new Set(["Pending", "Completed"]);
 
-export async function PATCH(request, { params }) {
-  try {
-    const { id } = params;
-    const body = await request.json();
-    const db = readDb();
+export async function PATCH(request, context) {
+  const { userId, response } = await requireUserId();
+  if (response) return response;
 
-    const idx = db.tasks.findIndex((t) => t.id === id);
-    if (idx === -1) {
+  try {
+    const { id } = await context.params;
+    const current = await getTaskById(userId, id);
+    if (!current) {
       return NextResponse.json({ error: "Task not found." }, { status: 404 });
     }
 
-    const current = db.tasks[idx];
+    const body = await request.json();
     const nextTitle =
       typeof body.title === "string" ? body.title.trim() : current.title;
 
@@ -41,17 +42,13 @@ export async function PATCH(request, { params }) {
     }
 
     const nextPriority =
-      body.priority !== undefined
-        ? VALID_PRIORITIES.has(body.priority)
-          ? body.priority
-          : current.priority
+      body.priority !== undefined && VALID_PRIORITIES.has(body.priority)
+        ? body.priority
         : current.priority;
 
     const nextStatus =
-      body.status !== undefined
-        ? VALID_STATUSES.has(body.status)
-          ? body.status
-          : current.status
+      body.status !== undefined && VALID_STATUSES.has(body.status)
+        ? body.status
         : current.status;
 
     const nextSubtasks = Array.isArray(body.subtasks)
@@ -64,8 +61,7 @@ export async function PATCH(request, { params }) {
           }))
       : current.subtasks || [];
 
-    const updated = {
-      ...current,
+    const updated = await updateTask(userId, id, {
       title: nextTitle,
       subject:
         typeof body.subject === "string" && body.subject.trim()
@@ -87,11 +83,7 @@ export async function PATCH(request, { params }) {
       aiReason:
         body.aiReason !== undefined ? body.aiReason : current.aiReason || null,
       subtasks: nextSubtasks,
-      updatedAt: new Date().toISOString(),
-    };
-
-    db.tasks[idx] = updated;
-    writeDb(db);
+    });
 
     return NextResponse.json({ task: updated });
   } catch (error) {
@@ -102,19 +94,16 @@ export async function PATCH(request, { params }) {
   }
 }
 
-export async function DELETE(_request, { params }) {
-  try {
-    const { id } = params;
-    const db = readDb();
-    const exists = db.tasks.some((t) => t.id === id);
+export async function DELETE(_request, context) {
+  const { userId, response } = await requireUserId();
+  if (response) return response;
 
-    if (!exists) {
+  try {
+    const { id } = await context.params;
+    const deleted = await deleteTask(userId, id);
+    if (!deleted) {
       return NextResponse.json({ error: "Task not found." }, { status: 404 });
     }
-
-    db.tasks = db.tasks.filter((t) => t.id !== id);
-    writeDb(db);
-
     return NextResponse.json({ deletedId: id, success: true });
   } catch (error) {
     return NextResponse.json(

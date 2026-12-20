@@ -1,5 +1,11 @@
 import { NextResponse } from "next/server";
-import { readDb, writeDb } from "../../../../lib/store";
+import { requireUserId } from "../../../../lib/auth";
+import {
+  clearTaskSchedule,
+  getExams,
+  getTasks,
+  saveTaskSchedule,
+} from "../../../../lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -19,17 +25,19 @@ const EVENING_TIME_SLOTS = [
   "11:30 PM - 12:15 AM",
 ];
 
-/**
- * Motion-style deterministic priority-weighted auto-scheduler (non-AI quick schedule)
- */
 export async function POST() {
+  const { userId, response } = await requireUserId();
+  if (response) return response;
+
   try {
-    const db = readDb();
-    const completedTasks = db.tasks.filter((t) => t.status === "Completed");
-    const pendingTasks = db.tasks.filter((t) => t.status === "Pending");
+    const [tasks, exams] = await Promise.all([
+      getTasks(userId),
+      getExams(userId),
+    ]);
+    const pendingTasks = tasks.filter((t) => t.status === "Pending");
 
     const examBySubject = new Map();
-    for (const exam of db.exams) {
+    for (const exam of exams) {
       const existing = examBySubject.get(exam.subject.toLowerCase());
       if (!existing || exam.daysLeft < existing.daysLeft) {
         examBySubject.set(exam.subject.toLowerCase(), exam);
@@ -51,37 +59,31 @@ export async function POST() {
     });
 
     let slotIndex = 0;
-    const scheduledPending = sortedPending.map((task) => {
-      if (slotIndex < EVENING_TIME_SLOTS.length) {
-        const assignedSlot = EVENING_TIME_SLOTS[slotIndex++];
-        return {
-          ...task,
-          scheduledSlot: assignedSlot,
-          aiReason: null,
-        };
-      }
-      return {
-        ...task,
-        scheduledSlot: null,
-      };
-    });
+    const updates = sortedPending.map((task) => ({
+      id: task.id,
+      scheduledSlot:
+        slotIndex < EVENING_TIME_SLOTS.length
+          ? EVENING_TIME_SLOTS[slotIndex++]
+          : null,
+      aiReason: null,
+    }));
 
     const timestamp = new Date().toLocaleTimeString([], {
       hour: "2-digit",
       minute: "2-digit",
     });
 
-    db.tasks = [...scheduledPending, ...completedTasks];
-    db.isAutoScheduled = true;
-    db.lastScheduledTime = timestamp;
-    db.lastAiStrategy = null;
-    writeDb(db);
+    const nextTasks = await saveTaskSchedule(userId, updates, {
+      isAutoScheduled: true,
+      lastScheduledTime: timestamp,
+      lastAiStrategy: null,
+    });
 
     return NextResponse.json({
-      tasks: db.tasks,
-      isAutoScheduled: db.isAutoScheduled,
-      lastScheduledTime: db.lastScheduledTime,
-      lastAiStrategy: db.lastAiStrategy,
+      tasks: nextTasks,
+      isAutoScheduled: true,
+      lastScheduledTime: timestamp,
+      lastAiStrategy: null,
     });
   } catch (error) {
     return NextResponse.json(
@@ -92,21 +94,14 @@ export async function POST() {
 }
 
 export async function DELETE() {
-  try {
-    const db = readDb();
-    db.tasks = db.tasks.map((t) => ({
-      ...t,
-      scheduledSlot: t.status === "Completed" ? t.scheduledSlot : null,
-      aiReason: t.status === "Completed" ? t.aiReason : null,
-    }));
-    db.isAutoScheduled = false;
-    db.lastAiStrategy = null;
-    writeDb(db);
+  const { userId, response } = await requireUserId();
+  if (response) return response;
 
+  try {
+    const tasks = await clearTaskSchedule(userId);
     return NextResponse.json({
-      tasks: db.tasks,
+      tasks,
       isAutoScheduled: false,
-      lastScheduledTime: db.lastScheduledTime,
       lastAiStrategy: null,
     });
   } catch (error) {

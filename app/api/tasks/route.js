@@ -1,20 +1,34 @@
 import { NextResponse } from "next/server";
-import { readDb, writeDb } from "../../../lib/store";
+import { requireUserId } from "../../../lib/auth";
+import {
+  createTask,
+  getSessions,
+  getTasks,
+  getUserSettings,
+} from "../../../lib/store";
 
 export const dynamic = "force-dynamic";
 
 const VALID_PRIORITIES = new Set(["High", "Medium", "Low"]);
 
 export async function GET(request) {
+  const { userId, response } = await requireUserId();
+  if (response) return response;
+
   try {
-    const db = readDb();
+    const [allTasks, settings, sessionData] = await Promise.all([
+      getTasks(userId),
+      getUserSettings(userId),
+      getSessions(userId),
+    ]);
+
     const { searchParams } = new URL(request.url);
     const subject = searchParams.get("subject");
     const priority = searchParams.get("priority");
     const status = searchParams.get("status");
     const q = searchParams.get("q");
 
-    let tasks = db.tasks;
+    let tasks = allTasks;
     if (subject && subject !== "ALL") {
       tasks = tasks.filter((t) => t.subject === subject);
     }
@@ -35,10 +49,11 @@ export async function GET(request) {
 
     return NextResponse.json({
       tasks,
-      todayStudiedMinutes: db.todayStudiedMinutes,
-      isAutoScheduled: db.isAutoScheduled,
-      lastScheduledTime: db.lastScheduledTime,
-      lastAiStrategy: db.lastAiStrategy,
+      todayStudiedMinutes: sessionData.todayStudiedMinutes,
+      studyStreakDays: sessionData.studyStreakDays,
+      isAutoScheduled: settings.isAutoScheduled,
+      lastScheduledTime: settings.lastScheduledTime,
+      lastAiStrategy: settings.lastAiStrategy,
     });
   } catch (error) {
     return NextResponse.json(
@@ -49,6 +64,9 @@ export async function GET(request) {
 }
 
 export async function POST(request) {
+  const { userId, response } = await requireUserId();
+  if (response) return response;
+
   try {
     const body = await request.json();
     const title = typeof body.title === "string" ? body.title.trim() : "";
@@ -68,14 +86,12 @@ export async function POST(request) {
         { status: 400 }
       );
     }
-
     if (!subject) {
       return NextResponse.json(
         { error: "Academic subject is required." },
         { status: 400 }
       );
     }
-
     if (
       !Number.isFinite(estimatedMinutes) ||
       estimatedMinutes < 10 ||
@@ -97,9 +113,7 @@ export async function POST(request) {
           }))
       : [];
 
-    const db = readDb();
-    const newTask = {
-      id: `task_${Date.now()}`,
+    const task = await createTask(userId, {
       title,
       subject,
       dueDate,
@@ -110,16 +124,15 @@ export async function POST(request) {
       notes: typeof body.notes === "string" ? body.notes.trim() : "",
       aiReason: typeof body.aiReason === "string" ? body.aiReason.trim() : null,
       subtasks,
-      createdAt: new Date().toISOString(),
-    };
+    });
 
-    db.tasks = [newTask, ...db.tasks];
-    writeDb(db);
-
-    return NextResponse.json({ task: newTask }, { status: 201 });
+    return NextResponse.json({ task }, { status: 201 });
   } catch (error) {
     return NextResponse.json(
-      { error: "Invalid request payload when creating task.", details: error.message },
+      {
+        error: "Invalid request payload when creating task.",
+        details: error.message,
+      },
       { status: 400 }
     );
   }

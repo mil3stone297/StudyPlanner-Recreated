@@ -1,9 +1,8 @@
 "use client";
 
 /**
- * @owner Student 1
- * Study Context providing REST-API-backed CRUD state management for subjects, tasks,
- * upcoming exams, Pomodoro study logs, and AI-powered scheduling/insights.
+ * Study Context backed by Neon Postgres + Clerk-authenticated REST APIs.
+ * Every user's subjects, tasks, exams, sessions, settings, and chat messages are fully isolated.
  */
 
 import React, {
@@ -13,14 +12,23 @@ import React, {
   useEffect,
   useState,
 } from "react";
-import {
-  mockStudySessions,
-  mockSubjects,
-  mockTasks,
-  mockUpcomingExams,
-} from "../data/dummyData";
+import { useAuth as useClerkAuth } from "@clerk/nextjs";
+import { useAuth } from "./AuthContext";
 
 const StudyContext = createContext(null);
+
+const WELCOME_MESSAGE = {
+  id: "msg_welcome",
+  role: "assistant",
+  content:
+    "Hi! I'm **StudyFlow AI**, your private study assistant. I read your enrolled subjects, upcoming exams, and pending tasks — ask me what to study tonight, explain CS concepts, create tasks, or optimize your schedule.",
+  quickReplies: [
+    "What should I study first tonight?",
+    "Plan my evening study schedule",
+    "Explain OS Deadlock conditions",
+  ],
+  action: null,
+};
 
 async function apiRequest(url, options = {}) {
   const res = await fetch(url, {
@@ -44,11 +52,15 @@ async function apiRequest(url, options = {}) {
 }
 
 export function StudyProvider({ children }) {
-  const [subjects, setSubjects] = useState(mockSubjects);
-  const [tasks, setTasks] = useState(mockTasks);
-  const [upcomingExams, setUpcomingExams] = useState(mockUpcomingExams);
-  const [sessions, setSessions] = useState(mockStudySessions);
-  const [todayStudiedMinutes, setTodayStudiedMinutes] = useState(135);
+  const { isLoaded: clerkLoaded, isSignedIn } = useClerkAuth();
+  const { updateProfile } = useAuth();
+
+  const [subjects, setSubjects] = useState([]);
+  const [tasks, setTasks] = useState([]);
+  const [upcomingExams, setUpcomingExams] = useState([]);
+  const [sessions, setSessions] = useState([]);
+  const [todayStudiedMinutes, setTodayStudiedMinutes] = useState(0);
+  const [studyStreakDays, setStudyStreakDays] = useState(0);
   const [isAutoScheduled, setIsAutoScheduled] = useState(false);
   const [lastScheduledTime, setLastScheduledTime] = useState(null);
   const [lastAiStrategy, setLastAiStrategy] = useState(null);
@@ -60,22 +72,9 @@ export function StudyProvider({ children }) {
   const [aiInsights, setAiInsights] = useState(null);
   const [aiInsightsMeta, setAiInsightsMeta] = useState(null);
 
-  const INITIAL_CHAT_WELCOME = {
-    id: "msg_welcome",
-    role: "assistant",
-    content:
-      "Hi! I'm **StudyFlow AI**, your context-aware study chatbot. I can see your subjects, upcoming exams, and pending tasks — ask me what to study tonight, explain CS concepts, create tasks, or optimize your schedule.",
-    quickReplies: [
-      "What should I study first tonight?",
-      "Plan my evening study schedule",
-      "Explain OS Deadlock conditions",
-    ],
-    action: null,
-  };
-  const [chatMessages, setChatMessages] = useState([INITIAL_CHAT_WELCOME]);
+  const [chatMessages, setChatMessages] = useState([WELCOME_MESSAGE]);
   const [isChatLoading, setIsChatLoading] = useState(false);
 
-  // Loading & Error states
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [isMutating, setIsMutating] = useState(false);
   const [isAiScheduling, setIsAiScheduling] = useState(false);
@@ -98,20 +97,55 @@ export function StudyProvider({ children }) {
   }, [toast]);
 
   const refreshAll = useCallback(async () => {
+    if (!clerkLoaded) return;
+
+    // Fetch public AI health regardless of sign-in state
+    apiRequest("/api/health")
+      .then((healthRes) => {
+        if (healthRes?.ai) setAiStatus(healthRes.ai);
+      })
+      .catch(() => {});
+
+    if (!isSignedIn) {
+      setSubjects([]);
+      setTasks([]);
+      setUpcomingExams([]);
+      setSessions([]);
+      setTodayStudiedMinutes(0);
+      setStudyStreakDays(0);
+      setIsAutoScheduled(false);
+      setLastScheduledTime(null);
+      setLastAiStrategy(null);
+      setChatMessages([WELCOME_MESSAGE]);
+      setIsLoadingData(false);
+      setApiError(null);
+      return;
+    }
+
     setIsLoadingData(true);
     setApiError(null);
     try {
-      const [tasksRes, subjectsRes, examsRes, sessionsRes, healthRes] =
-        await Promise.all([
-          apiRequest("/api/tasks"),
-          apiRequest("/api/subjects"),
-          apiRequest("/api/exams"),
-          apiRequest("/api/sessions"),
-          apiRequest("/api/health"),
-        ]);
+      const [
+        tasksRes,
+        subjectsRes,
+        examsRes,
+        sessionsRes,
+        profileRes,
+        chatRes,
+      ] = await Promise.all([
+        apiRequest("/api/tasks"),
+        apiRequest("/api/subjects"),
+        apiRequest("/api/exams"),
+        apiRequest("/api/sessions"),
+        apiRequest("/api/profile"),
+        apiRequest("/api/ai/chat"),
+      ]);
 
       setTasks(tasksRes.tasks || []);
-      setTodayStudiedMinutes(tasksRes.todayStudiedMinutes ?? 135);
+      setTodayStudiedMinutes(tasksRes.todayStudiedMinutes ?? 0);
+      setStudyStreakDays(
+        tasksRes.studyStreakDays ?? sessionsRes.studyStreakDays ?? 0
+      );
       setIsAutoScheduled(Boolean(tasksRes.isAutoScheduled));
       setLastScheduledTime(tasksRes.lastScheduledTime || null);
       setLastAiStrategy(tasksRes.lastAiStrategy || null);
@@ -120,17 +154,27 @@ export function StudyProvider({ children }) {
       setUpcomingExams(examsRes.exams || []);
       setSessions(sessionsRes.sessions || []);
 
-      if (healthRes?.ai) {
-        setAiStatus(healthRes.ai);
+      if (chatRes?.messages?.length > 0) {
+        setChatMessages(chatRes.messages);
+      } else {
+        setChatMessages([WELCOME_MESSAGE]);
+      }
+
+      if (profileRes?.settings) {
+        updateProfile({
+          dailyTargetHours: profileRes.settings.dailyTargetHours,
+          semester: profileRes.settings.semester,
+          major: profileRes.settings.major,
+          studyStreakDays:
+            tasksRes.studyStreakDays ?? sessionsRes.studyStreakDays ?? 0,
+        });
       }
     } catch (error) {
-      setApiError(
-        error.message || "Unable to connect to StudyFlow REST API."
-      );
+      setApiError(error.message || "Unable to connect to StudyFlow database.");
     } finally {
       setIsLoadingData(false);
     }
-  }, []);
+  }, [clerkLoaded, isSignedIn, updateProfile]);
 
   useEffect(() => {
     refreshAll();
@@ -146,7 +190,7 @@ export function StudyProvider({ children }) {
         body: JSON.stringify(newTask),
       });
       setTasks((prev) => [data.task, ...prev]);
-      showToast("Study task created and saved.");
+      showToast("Study task saved to your account.");
       return data.task;
     } catch (error) {
       setApiError(error.message);
@@ -205,10 +249,13 @@ export function StudyProvider({ children }) {
       st.id === subtaskId ? { ...st, done: !st.done } : st
     );
     try {
-      const data = await apiRequest(`/api/tasks/${encodeURIComponent(taskId)}`, {
-        method: "PATCH",
-        body: JSON.stringify({ subtasks: updatedSubtasks }),
-      });
+      const data = await apiRequest(
+        `/api/tasks/${encodeURIComponent(taskId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ subtasks: updatedSubtasks }),
+        }
+      );
       setTasks((prev) => prev.map((t) => (t.id === taskId ? data.task : t)));
     } catch (error) {
       showToast(error.message, "error");
@@ -231,7 +278,7 @@ export function StudyProvider({ children }) {
     }
   };
 
-  // SCHEDULING (Deterministic & AI)
+  // SCHEDULING
   const autoScheduleTasks = async () => {
     setIsAiScheduling(true);
     setApiError(null);
@@ -296,7 +343,7 @@ export function StudyProvider({ children }) {
     }
   };
 
-  // AI TASK ASSIST & INSIGHTS
+  // AI FEATURES
   const requestAiTaskAssist = async ({ title, notes, forceHeuristic = false }) => {
     return apiRequest("/api/ai/task-assist", {
       method: "POST",
@@ -327,14 +374,15 @@ export function StudyProvider({ children }) {
     }
   };
 
-  // AI STUDY CHATBOT
+  // AI CHATBOT (Persisted per user in Postgres)
   const sendChatMessage = async ({ message, forceHeuristic = false }) => {
-    const userMsg = {
-      id: `msg_u_${Date.now()}`,
+    const tempId = `msg_temp_${Date.now()}`;
+    const optimisticUserMsg = {
+      id: tempId,
       role: "user",
       content: message,
     };
-    const nextHistory = [...chatMessages, userMsg];
+    const nextHistory = [...chatMessages, optimisticUserMsg];
     setChatMessages(nextHistory);
     setIsChatLoading(true);
     setApiError(null);
@@ -352,15 +400,20 @@ export function StudyProvider({ children }) {
         }),
       });
 
-      const assistantMsg = {
-        id: `msg_a_${Date.now()}`,
-        role: "assistant",
-        content: data.reply,
-        quickReplies: data.quickReplies || [],
-        action: data.action || null,
-        meta: data.meta || null,
-      };
-      setChatMessages((prev) => [...prev, assistantMsg]);
+      setChatMessages((prev) => {
+        const replaced = prev.map((m) =>
+          m.id === tempId && data.userMessage ? data.userMessage : m
+        );
+        const assistantMsg = data.assistantMessage || {
+          id: `msg_a_${Date.now()}`,
+          role: "assistant",
+          content: data.reply,
+          quickReplies: data.quickReplies || [],
+          action: data.action || null,
+          meta: data.meta || null,
+        };
+        return [...replaced, assistantMsg];
+      });
       return data;
     } catch (error) {
       showToast(error.message, "error");
@@ -370,21 +423,35 @@ export function StudyProvider({ children }) {
     }
   };
 
-  const markChatActionDone = (msgId, doneLabel) => {
+  const markChatActionDone = async (msgId, doneLabel) => {
     setChatMessages((prev) =>
       prev.map((m) =>
         m.id === msgId ? { ...m, actionDoneLabel: doneLabel } : m
       )
     );
+    try {
+      await apiRequest("/api/ai/chat", {
+        method: "PATCH",
+        body: JSON.stringify({ messageId: msgId, label: doneLabel }),
+      });
+    } catch {
+      // Ignore non-critical label sync failure
+    }
   };
 
-  const clearChatHistory = () => {
-    setChatMessages([
-      {
-        ...INITIAL_CHAT_WELCOME,
-        id: `msg_welcome_${Date.now()}`,
-      },
-    ]);
+  const clearChatHistory = async () => {
+    try {
+      await apiRequest("/api/ai/chat", { method: "DELETE" });
+      setChatMessages([
+        {
+          ...WELCOME_MESSAGE,
+          id: `msg_welcome_${Date.now()}`,
+        },
+      ]);
+      showToast("Chat history cleared.");
+    } catch (error) {
+      showToast(error.message, "error");
+    }
   };
 
   // SUBJECTS CRUD
@@ -409,14 +476,16 @@ export function StudyProvider({ children }) {
   const updateSubject = async (id, updates) => {
     setIsMutating(true);
     try {
-      const data = await apiRequest(`/api/subjects/${encodeURIComponent(id)}`, {
-        method: "PATCH",
-        body: JSON.stringify(updates),
-      });
+      const data = await apiRequest(
+        `/api/subjects/${encodeURIComponent(id)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(updates),
+        }
+      );
       setSubjects((prev) =>
         prev.map((s) => (s.id === id ? data.subject : s))
       );
-      // Sync exam coverages
       const examsRes = await apiRequest("/api/exams");
       setUpcomingExams(examsRes.exams || []);
       showToast("Subject updated.");
@@ -497,7 +566,7 @@ export function StudyProvider({ children }) {
     }
   };
 
-  // POMODORO STUDY SESSION LOGGING
+  // SESSIONS
   const logStudySession = async (
     subjectName,
     minutes = 25,
@@ -520,6 +589,10 @@ export function StudyProvider({ children }) {
       if (typeof data.todayStudiedMinutes === "number") {
         setTodayStudiedMinutes(data.todayStudiedMinutes);
       }
+      if (typeof data.studyStreakDays === "number") {
+        setStudyStreakDays(data.studyStreakDays);
+        updateProfile({ studyStreakDays: data.studyStreakDays });
+      }
       showToast(`Logged ${minutes}m study session for ${subjectName}.`);
       return data.session;
     } catch (error) {
@@ -530,20 +603,30 @@ export function StudyProvider({ children }) {
     }
   };
 
-  const resetWorkspace = async () => {
+  const resetWorkspace = async (mode = "sample") => {
     setIsMutating(true);
     try {
-      const data = await apiRequest("/api/reset", { method: "POST" });
+      const data = await apiRequest("/api/reset", {
+        method: "POST",
+        body: JSON.stringify({ mode }),
+      });
       setSubjects(data.subjects || []);
       setTasks(data.tasks || []);
       setUpcomingExams(data.exams || []);
       setSessions(data.sessions || []);
-      setTodayStudiedMinutes(data.todayStudiedMinutes ?? 135);
+      setTodayStudiedMinutes(data.todayStudiedMinutes ?? 0);
+      setStudyStreakDays(data.studyStreakDays ?? 0);
       setIsAutoScheduled(false);
       setLastScheduledTime(null);
       setLastAiStrategy(null);
       setAiInsights(null);
-      showToast("Workspace reset to default dataset.");
+      setChatMessages([WELCOME_MESSAGE]);
+      updateProfile({ studyStreakDays: data.studyStreakDays ?? 0 });
+      showToast(
+        mode === "clear"
+          ? "Workspace cleared."
+          : "Sample CS semester loaded into your account."
+      );
     } catch (error) {
       showToast(error.message, "error");
     } finally {
@@ -551,7 +634,6 @@ export function StudyProvider({ children }) {
     }
   };
 
-  // Aggregated analytics for Dashboard
   const pendingTasks = tasks.filter((t) => t.status === "Pending");
   const completedTasks = tasks.filter((t) => t.status === "Completed");
   const highPriorityPendingCount = pendingTasks.filter(
@@ -560,10 +642,13 @@ export function StudyProvider({ children }) {
   const scheduledTasks = tasks.filter(
     (t) => t.scheduledSlot !== null && t.status === "Pending"
   );
-  const averageSyllabusProgress = Math.round(
-    subjects.reduce((acc, curr) => acc + curr.syllabusProgress, 0) /
-      (subjects.length || 1)
-  );
+  const averageSyllabusProgress =
+    subjects.length > 0
+      ? Math.round(
+          subjects.reduce((acc, curr) => acc + curr.syllabusProgress, 0) /
+            subjects.length
+        )
+      : 0;
 
   return (
     <StudyContext.Provider
@@ -573,18 +658,19 @@ export function StudyProvider({ children }) {
         upcomingExams,
         sessions,
         todayStudiedMinutes,
+        studyStreakDays,
         isAutoScheduled,
         lastScheduledTime,
         lastAiStrategy,
         aiStatus,
         aiInsights,
         aiInsightsMeta,
+        chatMessages,
+        isChatLoading,
         isLoadingData,
         isMutating,
         isAiScheduling,
         isGeneratingInsights,
-        chatMessages,
-        isChatLoading,
         apiError,
         toast,
         pendingTasks,

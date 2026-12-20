@@ -9,6 +9,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { UserButton } from "@clerk/nextjs";
 import { useAuth } from "../context/AuthContext";
 import { useStudy } from "../context/StudyContext";
 import Button from "./Button";
@@ -18,7 +19,6 @@ import {
   LayoutDashboard,
   CalendarCheck2,
   Timer,
-  LogOut,
   Clock,
   UserCheck,
   GraduationCap,
@@ -30,8 +30,8 @@ import {
 
 export default function Navbar() {
   const pathname = usePathname();
-  const { user, isAuthenticated, logout } = useAuth();
-  const { todayStudiedMinutes, aiStatus } = useStudy();
+  const { user, isAuthenticated } = useAuth();
+  const { todayStudiedMinutes, studyStreakDays, aiStatus } = useStudy();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const hoursStudied = (todayStudiedMinutes / 60).toFixed(1);
@@ -124,10 +124,10 @@ export default function Navbar() {
             {/* Study Streak Badge */}
             <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200/80 text-xs font-semibold text-amber-800 shadow-sm">
               <Flame className="w-4 h-4 text-accent fill-accent animate-pulse" />
-              <span>{user?.studyStreakDays || 5} Day Streak</span>
+              <span>{studyStreakDays} Day Streak</span>
             </div>
 
-            {/* User Profile / Logout (Desktop) */}
+            {/* User Profile (Desktop Clerk UserButton) */}
             {isAuthenticated ? (
               <div className="hidden md:flex items-center gap-2.5 pl-2 border-l border-slate-200">
                 <div className="hidden lg:flex flex-col text-right">
@@ -135,19 +135,10 @@ export default function Navbar() {
                     {user?.name || "Student"}
                   </span>
                   <span className="text-[10px] text-slate-500 leading-tight">
-                    {user?.semester || "CS Undergrad"}
+                    {user?.semester || "StudyFlow Account"}
                   </span>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={logout}
-                  icon={LogOut}
-                  className="text-slate-500 hover:text-error"
-                  title="Sign out"
-                >
-                  <span className="hidden lg:inline">Logout</span>
-                </Button>
+                <UserButton />
               </div>
             ) : (
               <Link href="/login" className="hidden md:inline-flex">
@@ -183,8 +174,7 @@ export default function Navbar() {
                 {isAuthenticated ? user?.name || "Student" : "Guest Preview"}
               </p>
               <p className="text-slate-500">
-                Today: {hoursStudied}h / {targetHours}h •{" "}
-                {user?.studyStreakDays || 5}d streak
+                Today: {hoursStudied}h / {targetHours}h • {studyStreakDays}d streak
               </p>
             </div>
             <span
@@ -222,20 +212,14 @@ export default function Navbar() {
             })}
           </nav>
 
-          <div className="pt-2 border-t border-slate-100 flex items-center justify-end">
+          <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
             {isAuthenticated ? (
-              <Button
-                variant="outline"
-                size="sm"
-                icon={LogOut}
-                onClick={() => {
-                  logout();
-                  setMobileMenuOpen(false);
-                }}
-                className="w-full text-error border-red-200 hover:bg-red-50"
-              >
-                Sign Out
-              </Button>
+              <div className="flex items-center justify-between w-full px-1">
+                <span className="text-xs text-textSecondary font-medium">
+                  Manage Account / Sign Out
+                </span>
+                <UserButton />
+              </div>
             ) : (
               <Link
                 href="/login"

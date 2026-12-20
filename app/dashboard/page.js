@@ -47,6 +47,7 @@ export default function DashboardPage() {
   const {
     subjects,
     todayStudiedMinutes,
+    studyStreakDays,
     tasks,
     pendingTasks,
     highPriorityPendingCount,
@@ -57,6 +58,7 @@ export default function DashboardPage() {
     lastAiStrategy,
     isLoadingData,
     isAiScheduling,
+    isMutating,
     apiError,
     clearApiError,
     refreshAll,
@@ -67,6 +69,7 @@ export default function DashboardPage() {
     addExam,
     updateExam,
     deleteExam,
+    resetWorkspace,
   } = useStudy();
 
   // AI Scheduler Preferences UI
@@ -254,7 +257,7 @@ export default function DashboardPage() {
                 </span>
               </div>
               <h1 className="text-2xl sm:text-3xl font-extrabold text-textPrimary tracking-tight">
-                Welcome back, {user?.name?.split(" ")[0] || "Aarav"}
+                Welcome back, {user?.name?.split(" ")[0] || "Student"}
               </h1>
               <p className="text-sm text-textSecondary mt-1">
                 Your AI-powered study planner synced to live tasks, exams, and Pomodoro logs.
@@ -279,6 +282,37 @@ export default function DashboardPage() {
               </Link>
             </div>
           </div>
+
+          {/* First-time User Onboarding Banner */}
+          {!isLoadingData && subjects.length === 0 && tasks.length === 0 && (
+            <Card className="p-5 sm:p-6 bg-gradient-to-r from-blue-50 to-purple-50 border-blue-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <h2 className="text-base sm:text-lg font-bold text-textPrimary">
+                  Welcome to your private StudyFlow workspace
+                </h2>
+                <p className="text-xs sm:text-sm text-textSecondary">
+                  Start fresh by adding your courses, or load a sample CS semester into your account to explore AI scheduling right away.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Link href="/subjects">
+                  <Button variant="outline" size="sm" icon={Plus}>
+                    Add First Subject
+                  </Button>
+                </Link>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={isMutating}
+                  onClick={() => resetWorkspace("sample")}
+                  icon={isMutating ? Loader2 : Sparkles}
+                  className={isMutating ? "[&>svg]:animate-spin" : ""}
+                >
+                  Load Sample Semester
+                </Button>
+              </div>
+            </Card>
+          )}
 
           {/* 4 Stat Cards (with Loading Skeleton when hydrating) */}
           {isLoadingData ? (
@@ -370,7 +404,7 @@ export default function DashboardPage() {
                 </div>
                 <div className="my-1">
                   <div className="text-2xl sm:text-3xl font-extrabold text-textPrimary">
-                    {user?.studyStreakDays || 5} Days
+                    {studyStreakDays} Days
                   </div>
                 </div>
                 <div className="mt-2 text-xs text-amber-800 font-medium">

@@ -197,10 +197,10 @@ export default function SubjectsInsightsPage() {
                 variant="outline"
                 size="sm"
                 icon={RotateCcw}
-                onClick={resetWorkspace}
-                title="Restore default sample data"
+                onClick={() => resetWorkspace("sample")}
+                title="Load sample CS semester into your account"
               >
-                Reset Demo Data
+                Load Sample Semester
               </Button>
               <Button
                 variant="primary"

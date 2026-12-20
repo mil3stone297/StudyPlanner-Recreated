@@ -1,92 +1,54 @@
 "use client";
 
 /**
- * @owner Student 1
- * Authentication Context for managing student session, localStorage persistence,
- * and academic profile preferences.
+ * Authentication Context backed by Clerk real user accounts and persisted profile settings.
  */
 
-import React, { createContext, useContext, useEffect, useState } from "react";
-import { mockUser } from "../data/dummyData";
+import React, { createContext, useContext, useMemo, useState } from "react";
+import { useClerk, useUser } from "@clerk/nextjs";
 
 const AuthContext = createContext(null);
 
-const USER_STORAGE_KEY = "studyflow_user_v2";
-const AUTH_STORAGE_KEY = "studyflow_auth_v2";
-
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(mockUser);
-  const [isAuthenticated, setIsAuthenticated] = useState(true);
-  const [authReady, setAuthReady] = useState(false);
+  const { user: clerkUser, isLoaded, isSignedIn } = useUser();
+  const { signOut } = useClerk();
+  const [profileOverrides, setProfileOverrides] = useState({});
 
-  useEffect(() => {
-    try {
-      const savedAuth = window.localStorage.getItem(AUTH_STORAGE_KEY);
-      const savedUser = window.localStorage.getItem(USER_STORAGE_KEY);
-      if (savedAuth === "false") {
-        setIsAuthenticated(false);
-        setUser(null);
-      } else if (savedUser) {
-        setUser({ ...mockUser, ...JSON.parse(savedUser) });
-        setIsAuthenticated(true);
-      }
-    } catch {
-      // Ignore storage parse errors
-    } finally {
-      setAuthReady(true);
-    }
-  }, []);
+  const user = useMemo(() => {
+    if (!isSignedIn || !clerkUser) return null;
+    const email =
+      clerkUser.primaryEmailAddress?.emailAddress ||
+      clerkUser.emailAddresses?.[0]?.emailAddress ||
+      "";
+    const fallbackName = email ? email.split("@")[0] : "Student";
 
-  const persistUser = (nextUser, authed) => {
-    try {
-      window.localStorage.setItem(AUTH_STORAGE_KEY, authed ? "true" : "false");
-      if (nextUser) {
-        window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(nextUser));
-      } else {
-        window.localStorage.removeItem(USER_STORAGE_KEY);
-      }
-    } catch {
-      // Ignore quota errors
-    }
-  };
-
-  const login = (email, _password, studentName, extras = {}) => {
-    const updatedUser = {
-      ...mockUser,
-      email: email?.trim() || mockUser.email,
-      name: studentName?.trim() || mockUser.name,
-      major: extras.major?.trim() || mockUser.major,
-      semester: extras.semester?.trim() || mockUser.semester,
-      dailyTargetHours:
-        Number(extras.dailyTargetHours) || mockUser.dailyTargetHours,
+    return {
+      id: clerkUser.id,
+      name: clerkUser.fullName || clerkUser.firstName || fallbackName,
+      email,
+      avatarUrl: clerkUser.imageUrl || null,
+      semester: profileOverrides.semester || "Current Semester",
+      major: profileOverrides.major || "Computer Science & Engineering",
+      dailyTargetHours: Number(profileOverrides.dailyTargetHours || 4),
+      studyStreakDays: Number(profileOverrides.studyStreakDays || 0),
     };
-    setUser(updatedUser);
-    setIsAuthenticated(true);
-    persistUser(updatedUser, true);
-    return true;
-  };
+  }, [clerkUser, isSignedIn, profileOverrides]);
 
   const updateProfile = (updates) => {
-    setUser((prev) => {
-      const next = { ...(prev || mockUser), ...updates };
-      persistUser(next, true);
-      return next;
-    });
+    setProfileOverrides((prev) => ({ ...prev, ...updates }));
   };
 
-  const logout = () => {
-    setUser(null);
-    setIsAuthenticated(false);
-    persistUser(null, false);
+  const logout = async () => {
+    setProfileOverrides({});
+    await signOut({ redirectUrl: "/" });
   };
 
   return (
     <AuthContext.Provider
       value={{
         user,
-        isAuthenticated,
-        authReady,
-        login,
+        isAuthenticated: Boolean(isSignedIn),
+        authReady: isLoaded,
         updateProfile,
         logout,
       }}

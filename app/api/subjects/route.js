@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { readDb, writeDb } from "../../../lib/store";
+import { requireUserId } from "../../../lib/auth";
+import { createSubject, getSubjects } from "../../../lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -13,9 +14,12 @@ const SUBJECT_PALETTE = [
 ];
 
 export async function GET() {
+  const { userId, response } = await requireUserId();
+  if (response) return response;
+
   try {
-    const db = readDb();
-    return NextResponse.json({ subjects: db.subjects });
+    const subjects = await getSubjects(userId);
+    return NextResponse.json({ subjects });
   } catch (error) {
     return NextResponse.json(
       { error: "Failed to fetch subjects.", details: error.message },
@@ -25,10 +29,14 @@ export async function GET() {
 }
 
 export async function POST(request) {
+  const { userId, response } = await requireUserId();
+  if (response) return response;
+
   try {
     const body = await request.json();
     const name = typeof body.name === "string" ? body.name.trim() : "";
-    const code = typeof body.code === "string" ? body.code.trim().toUpperCase() : "";
+    const code =
+      typeof body.code === "string" ? body.code.trim().toUpperCase() : "";
     const instructor =
       typeof body.instructor === "string" && body.instructor.trim()
         ? body.instructor.trim()
@@ -42,14 +50,12 @@ export async function POST(request) {
         { status: 400 }
       );
     }
-
     if (code.length < 2) {
       return NextResponse.json(
         { error: "Course code (e.g., CS305) is required." },
         { status: 400 }
       );
     }
-
     if (targetHours < 1 || targetHours > 200) {
       return NextResponse.json(
         { error: "Target hours must be between 1 and 200." },
@@ -57,9 +63,9 @@ export async function POST(request) {
       );
     }
 
-    const db = readDb();
+    const existing = await getSubjects(userId);
     if (
-      db.subjects.some(
+      existing.some(
         (s) =>
           s.name.toLowerCase() === name.toLowerCase() ||
           s.code.toLowerCase() === code.toLowerCase()
@@ -71,14 +77,13 @@ export async function POST(request) {
       );
     }
 
-    const theme = SUBJECT_PALETTE[db.subjects.length % SUBJECT_PALETTE.length];
+    const theme = SUBJECT_PALETTE[existing.length % SUBJECT_PALETTE.length];
     const syllabusProgress = Math.min(
       100,
       Math.round((completedHours / targetHours) * 100)
     );
 
-    const newSubject = {
-      id: `sub_${Date.now()}`,
+    const subject = await createSubject(userId, {
       name,
       code,
       color: body.color || theme.color,
@@ -88,12 +93,9 @@ export async function POST(request) {
       completedHours,
       syllabusProgress,
       instructor,
-    };
+    });
 
-    db.subjects = [...db.subjects, newSubject];
-    writeDb(db);
-
-    return NextResponse.json({ subject: newSubject }, { status: 201 });
+    return NextResponse.json({ subject }, { status: 201 });
   } catch (error) {
     return NextResponse.json(
       { error: "Failed to create subject.", details: error.message },

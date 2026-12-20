@@ -91,6 +91,16 @@ studyflow/
 
 ---
 
+## 🔐 Multi-User Auth & Database (Clerk + Neon Postgres)
+
+StudyFlow now runs on real per-user accounts and persistent serverless Postgres:
+- **Authentication:** [Clerk](https://clerk.com/) (`@clerk/nextjs`) protects `/dashboard`, `/planner`, `/timer`, `/subjects`, `/chat`, and returns `401` on all private `/api/*` routes when signed out.
+- **Database:** [Neon Postgres](https://neon.tech/) (`@neondatabase/serverless`) isolates `user_settings`, `subjects`, `tasks`, `exams`, `study_sessions`, and `chat_messages` strictly by `user_id`. Schema auto-initializes on first request via `lib/db.js`.
+- **Onboarding:** New users start with a private empty workspace and can add their own courses or click **Load Sample Semester** (scoped strictly to their own account).
+- **Live Streaks:** `todayStudiedMinutes` and `studyStreakDays` are computed from real rows in `study_sessions`.
+
+---
+
 ## 🤖 AI Provider Configuration (Environment Variables)
 
 StudyFlow keeps all AI keys strictly on the server inside Next.js API routes. Never commit `.env.local` to GitHub.
