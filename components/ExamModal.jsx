@@ -38,7 +38,15 @@ export default function ExamModal({
       setDate(nextWeek);
       setReadiness("Moderate");
     }
-  }, [isOpen, examToEdit, subjects]);
+    // Intentionally omit `subjects` so background updates never wipe typed fields.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, examToEdit]);
+
+  useEffect(() => {
+    if (isOpen && !subject && subjects.length > 0) {
+      setSubject(subjects[0].name);
+    }
+  }, [isOpen, subject, subjects]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

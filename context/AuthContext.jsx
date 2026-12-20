@@ -4,7 +4,13 @@
  * Authentication Context backed by Clerk real user accounts and persisted profile settings.
  */
 
-import React, { createContext, useContext, useMemo, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+} from "react";
 import { useClerk, useUser } from "@clerk/nextjs";
 
 const AuthContext = createContext(null);
@@ -34,27 +40,38 @@ export function AuthProvider({ children }) {
     };
   }, [clerkUser, isSignedIn, profileOverrides]);
 
-  const updateProfile = (updates) => {
-    setProfileOverrides((prev) => ({ ...prev, ...updates }));
-  };
+  const updateProfile = useCallback((updates) => {
+    if (!updates || typeof updates !== "object") return;
+    setProfileOverrides((prev) => {
+      let changed = false;
+      for (const [k, v] of Object.entries(updates)) {
+        if (prev[k] !== v) {
+          changed = true;
+          break;
+        }
+      }
+      return changed ? { ...prev, ...updates } : prev;
+    });
+  }, []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     setProfileOverrides({});
     await signOut({ redirectUrl: "/" });
-  };
+  }, [signOut]);
+
+  const value = useMemo(
+    () => ({
+      user,
+      isAuthenticated: Boolean(isSignedIn),
+      authReady: isLoaded,
+      updateProfile,
+      logout,
+    }),
+    [user, isSignedIn, isLoaded, updateProfile, logout]
+  );
 
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        isAuthenticated: Boolean(isSignedIn),
-        authReady: isLoaded,
-        updateProfile,
-        logout,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+    <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
   );
 }
 

@@ -49,9 +49,7 @@ export default function TaskModal({
 
     if (taskToEdit) {
       setTitle(taskToEdit.title || "");
-      setSubject(
-        taskToEdit.subject || subjects[0]?.name || "Data Structures & Algorithms"
-      );
+      setSubject(taskToEdit.subject || subjects[0]?.name || "");
       setEstimatedMinutes(String(taskToEdit.estimatedMinutes || 45));
       setPriority(taskToEdit.priority || "Medium");
       setDueDate(
@@ -64,14 +62,22 @@ export default function TaskModal({
         .toISOString()
         .split("T")[0];
       setTitle("");
-      setSubject(subjects[0]?.name || "Data Structures & Algorithms");
+      setSubject(subjects[0]?.name || "");
       setEstimatedMinutes("45");
       setPriority("High");
       setDueDate(defaultDue);
       setNotes("");
       setSubtasks([]);
     }
-  }, [isOpen, taskToEdit, subjects]);
+    // Intentionally omit `subjects` so background updates never wipe typed fields.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, taskToEdit]);
+
+  useEffect(() => {
+    if (isOpen && !subject && subjects.length > 0) {
+      setSubject(subjects[0].name);
+    }
+  }, [isOpen, subject, subjects]);
 
   const handleAiAssist = async (forceHeuristic = false) => {
     if (title.trim().length < 3) {

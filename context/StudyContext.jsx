@@ -177,8 +177,11 @@ export function StudyProvider({ children }) {
   }, [clerkLoaded, isSignedIn, updateProfile]);
 
   useEffect(() => {
+    if (!clerkLoaded) return;
     refreshAll();
-  }, [refreshAll]);
+    // Only re-fetch workspace when Clerk finishes loading or sign-in state changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clerkLoaded, isSignedIn]);
 
   // TASK CRUD
   const addTask = async (newTask) => {
